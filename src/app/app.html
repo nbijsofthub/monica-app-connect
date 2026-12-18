@@ -1,0 +1,110 @@
+@if (auth.user(); as user) {
+  <header class="app-header">
+    <a class="brand" routerLink="/dashboard" (click)="closeMenus()">
+      <span class="brand-mark">M</span>
+      <span class="brand-copy"><strong>Monica Classic</strong><small>Apartment community</small></span>
+    </a>
+
+    <nav class="app-nav" aria-label="Main navigation">
+      <a routerLink="/dashboard" routerLinkActive="active" (click)="closeMenus()">
+        <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5M5.5 9.5V21h13V9.5M9 21v-7h6v7" /></svg></span><span>Dashboard</span>
+      </a>
+      <a routerLink="/directory" routerLinkActive="active" (click)="closeMenus()">
+        <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></svg></span><span>Directory</span>
+      </a>
+      @if (user.role === 'admin') {
+        <a routerLink="/admin" routerLinkActive="active" (click)="closeMenus()">
+          <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z" /><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a7.8 7.8 0 0 1-1.5.9l-.3 1.8h-2.8l-.3-1.8a7.8 7.8 0 0 1-1.5-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.7a7.8 7.8 0 0 1 1.5-.9l.3-1.8h2.8l.3 1.8a7.8 7.8 0 0 1 1.5.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.8Z" /></svg></span><span>Admin Config</span>
+        </a>
+      }
+    </nav>
+
+    <div class="header-actions">
+      <div class="header-popover-anchor">
+        <button
+          type="button"
+          class="notification-trigger"
+          [class.open]="notificationsOpen()"
+          [attr.aria-expanded]="notificationsOpen()"
+          aria-label="Notifications"
+          (click)="toggleNotifications()">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4" />
+          </svg>
+          @if (unreadCount() > 0) { <span class="notification-count">{{ unreadCount() > 9 ? '9+' : unreadCount() }}</span> }
+        </button>
+        @if (notificationsOpen()) {
+          <section class="notification-popover" aria-label="Notifications">
+            <div class="popover-heading">
+              <div><strong>Notifications</strong><span>{{ unreadCount() }} unread</span></div>
+              <div class="popover-heading-actions">
+                @if (unreadCount() > 0) {
+                  <button type="button" class="popover-action" (click)="markAllNotificationsRead()">Mark all read</button>
+                }
+                <button type="button" class="popover-close" aria-label="Close notifications" title="Close" (click)="closeNotifications()">×</button>
+              </div>
+            </div>
+            <div class="notification-list">
+              @if (!userNotifications().length) {
+                <div class="notification-empty"><span aria-hidden="true">✓</span><strong>You're all caught up</strong><small>New updates will appear here.</small></div>
+              }
+              @for (notification of userNotifications(); track notification.id) {
+                <button type="button" class="notification-item" [class.unread]="!notification.read" (click)="markNotificationRead(notification.id)">
+                  <span class="notification-dot"></span>
+                  <span><strong>{{ notification.title }}</strong><small>{{ notification.message }}</small><time>{{ formatNotificationDate(notification.createdAt) }}</time></span>
+                </button>
+              }
+            </div>
+          </section>
+        }
+      </div>
+
+      <div class="header-popover-anchor profile-anchor">
+        <button
+          type="button"
+          class="profile-trigger"
+          [class.open]="profileMenuOpen()"
+          [attr.aria-expanded]="profileMenuOpen()"
+          (click)="toggleProfileMenu()">
+          <span class="header-avatar">{{ initials(user.displayName || user.residentName || user.username) }}</span>
+          <span class="profile-trigger-copy"><strong>{{ user.displayName || user.residentName || user.username }}</strong><small>{{ user.role === 'admin' ? 'Administrator' : 'Resident member' }}</small></span>
+          <span class="profile-chevron" aria-hidden="true">⌄</span>
+        </button>
+        @if (profileMenuOpen()) {
+          <section class="profile-dropdown" aria-label="User menu">
+            <div class="profile-dropdown-identity">
+              <span class="header-avatar large">{{ initials(user.displayName || user.residentName || user.username) }}</span>
+              <span><strong>{{ user.displayName || user.residentName || user.username }}</strong><small>{{ user.role === 'admin' ? 'Administrator' : 'Resident member' }}</small></span>
+            </div>
+            <button type="button" class="profile-menu-item" (click)="openProfile()"><span aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0M19 5v5M16.5 7.5h5" /></svg></span>Edit profile</button>
+            <button type="button" class="profile-menu-item signout-item" (click)="logout()"><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 4H5v16h5M14 8l4 4-4 4M8 12h10" /></svg></span>Sign out</button>
+          </section>
+        }
+      </div>
+    </div>
+  </header>
+}
+
+<router-outlet />
+
+@if (profileDialogOpen()) {
+  <div class="profile-dialog-backdrop">
+    <section class="profile-dialog" role="dialog" aria-modal="true" aria-labelledby="profile-dialog-title">
+      <div class="profile-dialog-heading">
+        <div><p class="eyebrow">Account settings</p><h2 id="profile-dialog-title">Edit profile</h2></div>
+        <button type="button" class="dialog-close" aria-label="Close profile editor" (click)="closeProfile()">×</button>
+      </div>
+      <p class="profile-dialog-description">Update the name and contact number shown in your society account.</p>
+      <form class="profile-form" (ngSubmit)="saveProfile()">
+        <label>Full name<input [(ngModel)]="profileName" name="profileName" autocomplete="name" required></label>
+        <label>Phone number<input [(ngModel)]="profilePhone" name="profilePhone" inputmode="tel" autocomplete="tel"></label>
+        <label>Username<input [value]="auth.user()?.username ?? ''" readonly></label>
+        @if (profileError()) { <p class="error">{{ profileError() }}</p> }
+        <div class="profile-form-actions">
+          <button type="button" class="button" (click)="closeProfile()">Cancel</button>
+          <button type="submit" class="button primary">Save changes</button>
+        </div>
+      </form>
+    </section>
+  </div>
+}
