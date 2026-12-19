@@ -1,6 +1,8 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { DataService } from '../../core/services/data.service';
+import { AuthService } from '../../core/services/auth.service';
 import { Flat, Vehicle } from '../../core/models/society.models';
 
 interface FlatSearchResult {
@@ -11,14 +13,16 @@ interface FlatSearchResult {
 
 @Component({
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, RouterLink],
   template: `
     <main class="page dashboard-page">
       <section class="hero dashboard-search-hero">
         <div>
-          <p class="eyebrow">Society search</p>
-          <h1>Find a resident or vehicle</h1>
-          <p>Search by name, flat number, contact number, or vehicle registration.</p>
+          <p class="eyebrow">{{ auth.user()?.role === 'member' ? 'Your phase & wing' : 'Society search' }}</p>
+          <h1>{{ auth.user()?.role === 'member' ? 'Your wing at a glance' : 'Find a resident or vehicle' }}</h1>
+          <p>{{ auth.user()?.role === 'member'
+            ? 'Quick updates from your flat and neighbors.'
+            : 'Search by name, flat number, contact number, or vehicle registration.' }}</p>
         </div>
         <div class="search-box dashboard-search-box">
           <span class="search-icon" aria-hidden="true">⌕</span>
@@ -34,7 +38,7 @@ interface FlatSearchResult {
       </section>
 
       <section class="stats-grid">
-        <article><span>Total Flats</span><strong>{{ data.data().flats.length }}</strong></article>
+        <article><span>Total Flats</span><strong>{{ data.visibleFlats().length }}</strong></article>
         <article><span>Owner occupied</span><strong>{{ ownerCount() }}</strong></article>
         <article><span>Tenant occupied</span><strong>{{ tenantCount() }}</strong></article>
         <article><span>Registered vehicles</span><strong>{{ vehicleCount() }}</strong></article>
@@ -43,7 +47,10 @@ interface FlatSearchResult {
       @if (query.trim().length >= 2) {
         <section class="dashboard-results">
           <div class="section-heading dashboard-results-heading">
-            <div><h2>Search results</h2><p>{{ results().length }} matching flats</p></div>
+            <div>
+              <h2>Search results</h2>
+              <p>{{ results().length }} matching flats</p>
+            </div>
             <span class="result-query">{{ query.trim() }}</span>
           </div>
           @if (!results().length) {
@@ -105,7 +112,6 @@ interface FlatSearchResult {
                   </div>
                 }
               </div>
-
               <div class="dashboard-vehicle-results">
                 <span class="dashboard-section-label">{{ result.matchingVehicles.length ? 'MATCHING VEHICLES' : 'VEHICLES IN THIS FLAT' }}</span>
                 <div class="dashboard-vehicle-list">
@@ -116,7 +122,11 @@ interface FlatSearchResult {
                       } @else {
                         <span class="dashboard-vehicle-type">{{ vehicle.type }}</span>
                       }
-                      <div><strong>{{ vehicle.name || 'Vehicle name not added' }}</strong><code>{{ vehicle.vehicleNumber }}</code></div>
+                      <div>
+                        <strong>{{ vehicle.name || 'Vehicle name not added' }}</strong>
+                        <code>{{ vehicle.vehicleNumber }}</code>
+                        <span class="dashboard-vehicle-resident">Registered to {{ data.getResident(result.flat) || 'resident not added' }}</span>
+                      </div>
                     </div>
                   }
                   @if (!result.flat.vehicles.length) { <span class="muted-chip">No vehicles registered</span> }
@@ -125,6 +135,31 @@ interface FlatSearchResult {
             </article>
           }
         </section>
+      } @else if (auth.user()?.role === 'member') {
+        @if (defaultMemberResult()[0]; as result) {
+          <section class="member-dashboard-summary">
+            <div class="section-heading">
+              <div><p class="eyebrow">Your home</p><h2>{{ result.flat.flatNo }}</h2></div>
+              <a class="button member-dashboard-link" routerLink="/my-home">
+                Manage my home
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path d="M5 12h14M13 6l6 6-6 6" />
+                </svg>
+              </a>
+            </div>
+            <div class="member-dashboard-details">
+              <div><span>Resident</span><strong>{{ auth.user()?.displayName || auth.user()?.residentName }}</strong></div>
+              <div><span>Resident type</span><strong>{{ memberType() }}</strong></div>
+              <div><span>Location</span><strong>{{ getPhase(result.flat) }} · {{ getWing(result.flat) }}</strong></div>
+              <div><span>Vehicles</span><strong>{{ result.flat.vehicles.length }} registered</strong></div>
+            </div>
+          </section>
+        } @else {
+          <div class="empty-state">
+            <strong>Your flat details are unavailable</strong>
+            <p>Please contact your society administrator.</p>
+          </div>
+        }
       } @else {
         <section class="welcome-card dashboard-search-help">
           <div class="search-help-icon" aria-hidden="true">⌕</div>
@@ -142,8 +177,23 @@ interface FlatSearchResult {
 })
 export class DashboardComponent {
   data = inject(DataService);
+  readonly auth = inject(AuthService);
   query = '';
   results = signal<FlatSearchResult[]>([]);
+  readonly defaultMemberResult = computed<FlatSearchResult[]>(() => {
+    const user = this.auth.user();
+    if (user?.role !== 'member' || !user.flatId) return [];
+
+    const flat = this.data.visibleFlats().find((item) => item.id === user.flatId);
+    return flat ? [{ flat, matchedBy: ['Your flat'], matchingVehicles: [] }] : [];
+  });
+
+  memberType(): string {
+    const user = this.auth.user();
+    return this.data.data().memberAccounts.find((account) =>
+      account.username.toLowerCase() === user?.username.toLowerCase(),
+    )?.residentType ?? 'Resident';
+  }
 
   search(): void {
     const query = this.query.trim();
@@ -156,7 +206,7 @@ export class DashboardComponent {
     const compact = this.searchKey(query);
     const phoneDigits = query.replace(/\D/g, '');
     const isPhoneQuery = /^[\d\s()+.-]+$/.test(query) && phoneDigits.length >= 3;
-    const results = this.data.data().flats.flatMap((flat) => {
+    const results = this.data.visibleFlats().flatMap((flat) => {
       const matchedBy: string[] = [];
       const ownerName = flat.ownerName.toLocaleLowerCase();
       const tenantName = flat.tenantName.toLocaleLowerCase();
@@ -196,15 +246,15 @@ export class DashboardComponent {
   }
 
   ownerCount(): number {
-    return this.data.data().flats.filter((flat) => flat.isOwnerLiving).length;
+    return this.data.visibleFlats().filter((flat) => flat.isOwnerLiving).length;
   }
 
   tenantCount(): number {
-    return this.data.data().flats.filter((flat) => !flat.isOwnerLiving).length;
+    return this.data.visibleFlats().filter((flat) => !flat.isOwnerLiving).length;
   }
 
   vehicleCount(): number {
-    return this.data.data().flats.reduce((count, flat) => count + flat.vehicles.length, 0);
+    return this.data.visibleFlats().reduce((count, flat) => count + flat.vehicles.length, 0);
   }
 
   getPhase(flat: Flat): string {

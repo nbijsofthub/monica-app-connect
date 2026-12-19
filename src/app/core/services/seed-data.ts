@@ -63,16 +63,4 @@ for (const wing of seedData.wings) {
     }
   }
 
-  seedData.memberAccounts = [
-    {
-      id: 'account-member',
-      flatId: seedData.flats[0].id,
-      residentType: 'Owner',
-      residentName: seedData.flats[0].ownerName,
-      phone: seedData.flats[0].ownerPhone,
-      username: 'member',
-      password: 'member123',
-      active: true,
-    },
-  ];
 }

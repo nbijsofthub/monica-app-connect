@@ -1,92 +1,90 @@
-import { Injectable, signal } from '@angular/core';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { Injectable, inject, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
 import { AuthUser } from '../models/society.models';
-import { DataService } from './data.service';
-import { inject } from '@angular/core';
+import { ApiConfigService } from './api-config.service';
+
+interface LoginResponse {
+  token: string;
+  expiresAt: string;
+  user: AuthUser;
+}
+
+interface ProfileUpdate {
+  displayName: string;
+  phone: string;
+}
+
+interface PasswordChange {
+  currentPassword: string;
+  newPassword: string;
+}
+
+const TOKEN_KEY = 'monica-auth-token';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
-  readonly user = signal<AuthUser | null>(this.restoreUser());
-  private data = inject(DataService);
+  readonly user = signal<AuthUser | null>(null);
+  readonly connectionError = signal('');
+  private readonly http = inject(HttpClient);
+  private readonly api = inject(ApiConfigService);
 
-  login(username: string, password: string): boolean {
-    const normalized = username.trim().toLowerCase();
-    let user: AuthUser | null = null;
-    if (normalized === 'admin' && password === 'admin123') {
-      user = { username: 'admin', role: 'admin', displayName: 'Administrator' };
-    } else {
-      const account = this.data.data().memberAccounts.find((item) =>
-        item.active &&
-        item.username.trim().toLowerCase() === normalized &&
-        item.password === password,
-      );
-      if (account) {
-        user = {
-          username: account.username,
-          role: 'member',
-          flatId: account.flatId,
-          residentName: account.residentName,
-          displayName: account.residentName,
-          phone: account.phone,
-        };
-      } else if (normalized === 'member' && password === 'member123') {
-        user = { username: 'member', role: 'member', displayName: 'Resident Member' };
+  async initialize(): Promise<void> {
+    const token = localStorage.getItem(TOKEN_KEY);
+    if (!token) return;
+
+    try {
+      const user = await firstValueFrom(this.http.get<AuthUser>(this.api.apiUrl('auth/me')));
+      this.user.set(user);
+      this.connectionError.set('');
+    } catch (error) {
+      if (error instanceof HttpErrorResponse && error.status === 401) {
+        this.logout();
+        return;
       }
+
+      this.connectionError.set(this.getErrorMessage(error, 'Could not connect to the society server.'));
     }
-    if (!user) return false;
-    localStorage.setItem('monica-auth', JSON.stringify(user));
-    this.user.set(user);
-    return true;
+  }
+
+  async login(username: string, password: string): Promise<void> {
+    const response = await firstValueFrom(this.http.post<LoginResponse>(
+      this.api.apiUrl('auth/login'),
+      { username: username.trim(), password },
+    ));
+    localStorage.setItem(TOKEN_KEY, response.token);
+    this.user.set(response.user);
+    this.connectionError.set('');
   }
 
   logout(): void {
-    localStorage.removeItem('monica-auth');
+    localStorage.removeItem(TOKEN_KEY);
     this.user.set(null);
   }
 
-  updateProfile(displayName: string, phone: string): void {
-    const current = this.user();
-    if (!current) throw new Error('You must be signed in to edit your profile.');
-
-    const name = displayName.trim();
-    if (!name) throw new Error('Name is required.');
-
-    const nextUser: AuthUser = {
-      ...current,
-      displayName: name,
-      phone: phone.trim(),
-      ...(current.role === 'member' ? { residentName: name } : {}),
-    };
-
-    if (current.role === 'member') {
-      const next = structuredClone(this.data.data());
-      const account = next.memberAccounts.find((item) =>
-        item.username.toLowerCase() === current.username.toLowerCase(),
-      );
-      if (account) {
-        account.residentName = name;
-        account.phone = phone.trim();
-        const flat = next.flats.find((item) => item.id === account.flatId);
-        if (flat && account.residentType === 'Owner') {
-          flat.ownerName = name;
-          flat.ownerPhone = phone.trim();
-        } else if (flat && account.residentType === 'Tenant') {
-          flat.tenantName = name;
-          flat.tenantPhone = phone.trim();
-        }
-        this.data.save(next);
-      }
-    }
-
-    localStorage.setItem('monica-auth', JSON.stringify(nextUser));
-    this.user.set(nextUser);
+  async updateProfile(displayName: string, phone: string): Promise<void> {
+    const user = await firstValueFrom(this.http.put<AuthUser>(
+      this.api.apiUrl('auth/profile'),
+      { displayName: displayName.trim(), phone: phone.trim() } satisfies ProfileUpdate,
+    ));
+    this.user.set(user);
   }
 
-  private restoreUser(): AuthUser | null {
-    try {
-      const value = localStorage.getItem('monica-auth');
-      return value ? (JSON.parse(value) as AuthUser) : null;
-    } catch {
-      return null;
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    const user = await firstValueFrom(this.http.put<AuthUser>(
+      this.api.apiUrl('auth/password'),
+      { currentPassword, newPassword } satisfies PasswordChange,
+    ));
+    this.user.set(user);
+  }
+
+  private getErrorMessage(error: unknown, fallback: string): string {
+    if (error instanceof HttpErrorResponse && error.status === 0) {
+      return 'Could not reach the society server. Check your connection and API address.';
     }
+    if (error instanceof HttpErrorResponse && error.status >= 500) {
+      return 'The society server encountered an error. Please try again later.';
+    }
+    return error instanceof Error ? error.message : fallback;
   }
 }

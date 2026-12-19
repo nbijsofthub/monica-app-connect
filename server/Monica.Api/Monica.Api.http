@@ -1,0 +1,44 @@
+@Monica.Api_HostAddress = http://localhost:5102
+@residentToken = <paste-resident-token>
+
+GET {{Monica.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
+
+### Change the authenticated resident's password
+PUT {{Monica.Api_HostAddress}}/api/auth/password
+Authorization: Bearer {{residentToken}}
+Content-Type: application/json
+
+{
+  "currentPassword": "<current-password>",
+  "newPassword": "<new-password-at-least-12-characters>"
+}
+
+###
+
+### Get the current member's scoped flat data and revision
+GET {{Monica.Api_HostAddress}}/api/society
+Authorization: Bearer {{residentToken}}
+Accept: application/json
+
+###
+
+### Update vehicles for the authenticated member's own flat
+PUT {{Monica.Api_HostAddress}}/api/society/my-flat/vehicles
+Authorization: Bearer {{residentToken}}
+Content-Type: application/json
+
+{
+  "revision": 1,
+  "vehicles": [
+    {
+      "id": "vehicle-example-1",
+      "type": "2W",
+      "vehicleNumber": "MH12AB1234",
+      "name": "Honda Activa",
+      "photoDataUrl": null
+    }
+  ]
+}

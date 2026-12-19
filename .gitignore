@@ -38,6 +38,9 @@ yarn-error.log
 testem.log
 /typings
 __screenshots__/
+/server/Monica.Api/App_Data/
+/server/Monica.Api/bin/
+/server/Monica.Api/obj/
 
 # System files
 .DS_Store

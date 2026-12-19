@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
@@ -17,6 +18,7 @@ export class App {
   readonly notificationsOpen = signal(false);
   readonly profileDialogOpen = signal(false);
   readonly profileError = signal('');
+  readonly actionError = signal('');
   profileName = '';
   profilePhone = '';
 
@@ -64,31 +66,41 @@ export class App {
     this.profileError.set('');
   }
 
-  saveProfile(): void {
+  async saveProfile(): Promise<void> {
     try {
-      this.auth.updateProfile(this.profileName, this.profilePhone);
+      await this.auth.updateProfile(this.profileName, this.profilePhone);
+      await this.data.load();
       this.closeProfile();
     } catch (error) {
-      this.profileError.set(error instanceof Error ? error.message : 'Unable to save profile.');
+      this.profileError.set(this.errorMessage(error, 'Unable to save profile.'));
     }
   }
 
-  markNotificationRead(id: string): void {
-    const next = structuredClone(this.data.data());
-    const notification = next.notifications.find((item) => item.id === id);
-    if (!notification || notification.read) return;
-    notification.read = true;
-    this.data.save(next);
+  async markNotificationRead(id: string): Promise<void> {
+    this.actionError.set('');
+    try {
+      await this.data.markNotificationRead(id);
+    } catch (error) {
+      this.actionError.set(this.errorMessage(error, 'Could not save notification changes.'));
+    }
   }
 
-  markAllNotificationsRead(): void {
-    const username = this.auth.user()?.username.toLowerCase();
-    if (!username) return;
-    const next = structuredClone(this.data.data());
-    for (const notification of next.notifications) {
-      if (notification.targetUsername.toLowerCase() === username) notification.read = true;
+  async markAllNotificationsRead(): Promise<void> {
+    this.actionError.set('');
+    try {
+      await this.data.markAllNotificationsRead();
+    } catch (error) {
+      this.actionError.set(this.errorMessage(error, 'Could not save notification changes.'));
     }
-    this.data.save(next);
+  }
+
+  private errorMessage(error: unknown, fallback: string): string {
+    if (error instanceof HttpErrorResponse) {
+      if (typeof error.error?.message === 'string') return error.error.message;
+      if (error.error?.errors) return Object.values(error.error.errors as Record<string, string[]>).flat().join(' ');
+      if (error.status === 0) return 'Could not reach the society server.';
+    }
+    return error instanceof Error ? error.message : fallback;
   }
 
   initials(name: string): string {

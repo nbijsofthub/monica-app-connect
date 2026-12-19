@@ -9,6 +9,11 @@
       <a routerLink="/dashboard" routerLinkActive="active" (click)="closeMenus()">
         <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5M5.5 9.5V21h13V9.5M9 21v-7h6v7" /></svg></span><span>Dashboard</span>
       </a>
+      @if (user.role === 'member') {
+        <a routerLink="/my-home" routerLinkActive="active" (click)="closeMenus()">
+          <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5M5.5 9.5V21h13V9.5M9 21v-7h6v7" /></svg></span><span>My Home</span>
+        </a>
+      }
       <a routerLink="/directory" routerLinkActive="active" (click)="closeMenus()">
         <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></svg></span><span>Directory</span>
       </a>
@@ -86,6 +91,10 @@
 }
 
 <router-outlet />
+
+@if (actionError()) {
+  <p class="error" role="alert">{{ actionError() }}</p>
+}
 
 @if (profileDialogOpen()) {
   <div class="profile-dialog-backdrop">

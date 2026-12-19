@@ -2,12 +2,11 @@
 
 ## Purpose
 
-Phase 1 is a database-free PWA for society hierarchy, resident directory, and vehicle parking lookup. It uses browser localStorage and is ready for later migration to a REST API and Azure SQL.
+Monica Classic Apartment is a cross-platform Angular and Capacitor app backed by an ASP.NET Core API. Web, Android, and iOS clients share data through the configured database. SQLite is used only for local API development; deployed environments use Azure SQL.
 
-## Test accounts
+## Sign-in
 
-- Admin: `admin` / `admin123`
-- Member: `member` / `member123`
+There are no built-in demo credentials. The administrator account is created from server-side `BootstrapAdmin` settings on the database's first startup. Administrators create resident accounts from **Admin Config** and provide each resident with their username and password.
 
 ## Master data and resident accounts
 
@@ -23,16 +22,16 @@ The Admin Config screen keeps setup and resident administration separate:
 2. Open **Admin Config**.
 3. Expand **Residents & accounts**.
 4. Under **Owner & tenant credentials**, select a flat and choose Owner or Tenant.
-5. Enter the resident name, phone, username, and password.
+5. Enter the resident name, optional gender, phone, username, and an initial password of at least 6 characters. When editing an account, leave the password blank to keep its current password.
 6. Select **Add resident & create account**.
 
-Saving also updates the selected flat's owner or tenant details used by the directory. The new member can log in with the assigned username and password. Admins can edit or disable accounts from the same section. Use **Vehicle assignments** to manage that flat's vehicles separately.
+Saving also updates the selected flat's owner or tenant details used by the directory. Residents must replace their initial password with a password of at least 12 characters at first sign-in before accessing society data. Admins can edit or disable accounts from the same section. Use **Vehicle assignments** to manage that flat's vehicles separately.
 
 ## Profile and notifications
 
-After signing in, use the avatar menu in the top-right to edit the displayed name and phone number or sign out. A member's changes also update their resident account and corresponding flat contact; the Admin profile is saved with the local session.
+After signing in, use the avatar menu in the top-right to edit the displayed name and phone number or sign out. A member's changes also update their resident account and corresponding flat contact in the shared database.
 
-The bell shows an unread count when there are notifications. Creating a resident account generates an update for Admin and a welcome notification for that resident. Open the bell to read updates or mark all as read. Notifications and profile data are stored locally in this prototype.
+The bell shows an unread count when there are notifications. Creating a resident account generates an update for Admin and a welcome notification for that resident. Open the bell to read updates or mark all as read. Notifications are stored in the shared society data.
 
 ## Complete test cases
 
@@ -40,8 +39,8 @@ The bell shows an unread count when there are notifications. Creating a resident
 
 | ID | Test | Expected result |
 |---|---|---|
-| AUTH-01 | Log in as admin | Dashboard opens; Admin badge and Admin Config are visible |
-| AUTH-02 | Log in as member | Dashboard opens; Member badge appears; Admin Config is absent |
+| AUTH-01 | Log in using the configured administrator credentials | Dashboard opens; Admin Config is visible |
+| AUTH-02 | Log in as a resident account created by Admin | Dashboard opens; Admin Config is absent |
 | AUTH-03 | Enter invalid credentials | Login error appears |
 | AUTH-04 | Member visits `/admin` directly | Redirected to Dashboard |
 | AUTH-05 | Logout | Session is cleared and Login opens |
@@ -58,7 +57,7 @@ The bell shows an unread count when there are notifications. Creating a resident
 | CFG-03 | Add Wing C with 5 floors to a phase | Wing appears under that phase |
 | CFG-04 | Delete a wing or phase | Data is removed after confirmation |
 | CFG-05 | Generate flats for selected wing/floors | Correct flat numbers and types are created |
-| CFG-06 | Refresh after changes | localStorage changes persist |
+| CFG-06 | Refresh after changes or sign in on another device | Shared database changes persist |
 | CFG-07 | Change Owner and Tenant colors in Admin Config | Directory cards and contact accents update and remain after refresh |
 
 ### Members and vehicles
@@ -84,25 +83,15 @@ The bell shows an unread count when there are notifications. Creating a resident
 | SRCH-07 | Tap a 2W or 4W count on a flat card | Matching vehicle names and registration numbers expand; a photo appears when one has been added |
 | SRCH-08 | Search dashboard by resident name, flat number, phone digits, or vehicle number | Matching flats show owner/current resident contacts, location, and vehicles |
 
-### Backup and reset
+### Backup and restore
 
 | ID | Test | Expected result |
 |---|---|---|
-| DATA-01 | Export JSON | Download contains society, phases, wings, flats, and vehicles |
-| DATA-02 | Reset demo data | Original sample dataset is restored after confirmation |
-| DATA-03 | Import an exported backup | Previous records are restored |
+| DATA-01 | Export JSON | Download contains society, phases, wings, flats, residents, and vehicles; passwords are excluded |
+| DATA-02 | Import a backup | The shared society data is replaced by the imported records |
 
-## Azure Static Web Apps
+## API and web deployment
 
-1. Push the repository to GitHub.
-2. Create an Azure Static Web App.
-3. Set app location `/`.
-4. Leave API location blank.
-5. Set output location `dist/monica-app/browser`.
-6. Deploy through the generated GitHub Actions workflow.
+Host the API separately from the static Angular site. Configure Azure SQL, JWT signing key, initial administrator credentials, and exact CORS origins using server-side app settings or a secret store. Set `apiBaseUrl` in `public/app-config.json` to the API's HTTPS origin when the site and API use different domains; leave it empty when a same-origin reverse proxy forwards `/api`.
 
-The `public/staticwebapp.config.json` file provides SPA fallback routing.
-
-## Future database migration
-
-Keep the UI components and replace `DataService` internals with HTTP calls to a .NET Web API. Add Azure SQL tables for phases, wings, flats, owners, tenants, vehicles, and users, then replace mock auth with JWT role-based authentication.
+See [README.md](./README.md) for local setup, network testing, API settings, and Android/iOS build instructions. The API applies its SQL Server migration at startup. JSON files are for backup import/export, not writable shared storage.

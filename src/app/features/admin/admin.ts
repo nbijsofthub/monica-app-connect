@@ -1,11 +1,13 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DataService } from '../../core/services/data.service';
-import { Flat, FlatType, MemberAccount, Vehicle, VehicleType } from '../../core/models/society.models';
+import { Flat, FlatType, MemberAccount, SocietyData, Vehicle, VehicleType } from '../../core/models/society.models';
+import { AuthService } from '../../core/services/auth.service';
+import { MobilePickerComponent, MobilePickerOption, MobilePickerValue } from '../../shared/mobile-picker/mobile-picker';
 
 @Component({
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, MobilePickerComponent],
   template: `
     <main class="page admin-page">
       <div class="page-heading">
@@ -58,11 +60,14 @@ import { Flat, FlatType, MemberAccount, Vehicle, VehicleType } from '../../core/
           </summary>
           <div class="master-subsection-content">
           <p class="form-help">Choose the phase first, then add or edit its wings.</p>
-          <label class="master-select">Select phase
-            <select [(ngModel)]="selectedPhaseId">
-              @for (phase of data.data().phases; track phase.id) { <option [value]="phase.id">{{ phase.name }}</option> }
-            </select>
-          </label>
+          <div class="master-select picker-field">
+            <span>Select phase</span>
+            <app-mobile-picker
+              ariaLabel="Select phase"
+              [options]="phasePickerOptions()"
+              [value]="selectedPhaseId"
+              (valueChange)="selectWingPhase($event)" />
+          </div>
           <div class="wing-entry-form">
             <label>Wing name<input [(ngModel)]="wingName" placeholder="e.g. Wing A"></label>
             <label>Floors<input [(ngModel)]="floorCount" type="number" min="1" max="20" placeholder="4"></label>
@@ -89,17 +94,46 @@ import { Flat, FlatType, MemberAccount, Vehicle, VehicleType } from '../../core/
           <div class="master-subsection-content">
           <p class="form-help">Choose a wing, floors, and flat type. Existing flats are left unchanged.</p>
           <div class="generation-form">
-            <label>Phase<select [(ngModel)]="generatePhaseId" (ngModelChange)="onGeneratePhaseChange()">
-              @for (phase of data.data().phases; track phase.id) { <option [value]="phase.id">{{ phase.name }}</option> }
-            </select></label>
-            <label>Wing<select [(ngModel)]="generateWingId">
-              @for (wing of generateWings(); track wing.id) { <option [value]="wing.id">{{ wing.name }}</option> }
-            </select></label>
-            <label>Floors<select [(ngModel)]="generateFloorCount" type="number">
-              @for (number of floorOptions(); track number) { <option [value]="number">{{ number }}</option> }
-            </select></label>
-            <label>Units per floor<select [(ngModel)]="unitsPerFloor"><option [value]="1">1</option><option [value]="2">2</option></select></label>
-            <label>Flat type<select [(ngModel)]="generateFlatType"><option value="1 BHK">1 BHK</option><option value="2 BHK">2 BHK</option></select></label>
+            <div class="picker-field">
+              <span>Phase</span>
+              <app-mobile-picker
+                ariaLabel="Phase"
+                [options]="phasePickerOptions()"
+                [value]="generatePhaseId"
+                (valueChange)="selectGeneratePhase($event)" />
+            </div>
+            <div class="picker-field">
+              <span>Wing</span>
+              <app-mobile-picker
+                ariaLabel="Wing"
+                [options]="generateWingPickerOptions()"
+                [value]="generateWingId"
+                (valueChange)="selectGenerateWing($event)" />
+            </div>
+            <div class="picker-field">
+              <span>Floors</span>
+              <app-mobile-picker
+                ariaLabel="Floors"
+                [options]="floorPickerOptions()"
+                [value]="generateFloorCount"
+                (valueChange)="selectGenerateFloorCount($event)" />
+            </div>
+            <div class="picker-field">
+              <span>Units per floor</span>
+              <app-mobile-picker
+                ariaLabel="Units per floor"
+                [options]="unitPickerOptions()"
+                [value]="unitsPerFloor"
+                (valueChange)="selectUnitsPerFloor($event)" />
+            </div>
+            <div class="picker-field">
+              <span>Flat type</span>
+              <app-mobile-picker
+                ariaLabel="Flat type"
+                [options]="flatTypePickerOptions()"
+                [value]="generateFlatType"
+                (valueChange)="selectGenerateFlatType($event)" />
+            </div>
             <button class="button primary" (click)="generateFlats()">Generate</button>
           </div>
           </div>
@@ -109,7 +143,6 @@ import { Flat, FlatType, MemberAccount, Vehicle, VehicleType } from '../../core/
           <h2>Data backup</h2>
           <button class="button" (click)="exportData()">Export JSON backup</button>
           <label class="button file-button">Import JSON backup<input type="file" accept=".json,application/json" (change)="importData($event)"></label>
-          <button class="button danger" (click)="resetData()">Reset demo data</button>
         </article>
           </div>
         </details>
@@ -128,12 +161,14 @@ import { Flat, FlatType, MemberAccount, Vehicle, VehicleType } from '../../core/
               <h2>Vehicle assignments</h2>
             </div>
           </div>
-          <label>Select flat
-            <select [(ngModel)]="selectedFlatId" (ngModelChange)="loadFlat()">
-              <option value="">Choose a flat</option>
-              @for (flat of data.data().flats; track flat.id) { <option [value]="flat.id">{{ flat.flatNo }} - {{ flat.ownerName }}</option> }
-            </select>
-          </label>
+          <div class="picker-field">
+            <span>Select flat</span>
+            <app-mobile-picker
+              ariaLabel="Select flat"
+              [options]="vehicleFlatPickerOptions()"
+              [value]="selectedFlatId"
+              (valueChange)="selectVehicleFlat($event)" />
+          </div>
           @if (editingFlat()) {
             <div class="vehicle-assignment">
               <div class="selected-flat-summary">
@@ -145,7 +180,14 @@ import { Flat, FlatType, MemberAccount, Vehicle, VehicleType } from '../../core/
                 @for (vehicle of editingFlat()!.vehicles; track vehicle.id) {
                   <div class="admin-vehicle-row">
                     <div class="admin-vehicle-fields">
-                      <label>Type<select [(ngModel)]="vehicle.type"><option value="2W">2W</option><option value="4W">4W</option></select></label>
+                      <div class="picker-field">
+                        <span>Type</span>
+                        <app-mobile-picker
+                          ariaLabel="Vehicle type"
+                          [options]="vehicleTypePickerOptions()"
+                          [value]="vehicle.type"
+                          (valueChange)="setVehicleType(vehicle, $event)" />
+                      </div>
                       <label>Vehicle name<input [(ngModel)]="vehicle.name" placeholder="e.g. Honda Activa"></label>
                       <label>Vehicle number<input [(ngModel)]="vehicle.vehicleNumber" (ngModelChange)="vehicle.vehicleNumber = normalize(vehicle.vehicleNumber)"></label>
                     </div>
@@ -162,7 +204,14 @@ import { Flat, FlatType, MemberAccount, Vehicle, VehicleType } from '../../core/
                   </div>
                 }
                 <div class="new-vehicle-form">
-                  <label>Type<select [(ngModel)]="newVehicleType"><option value="2W">2W</option><option value="4W">4W</option></select></label>
+                  <div class="picker-field">
+                    <span>Type</span>
+                    <app-mobile-picker
+                      ariaLabel="Vehicle type"
+                      [options]="vehicleTypePickerOptions()"
+                      [value]="newVehicleType"
+                      (valueChange)="setNewVehicleType($event)" />
+                  </div>
                   <label>Vehicle name<input [(ngModel)]="newVehicleName" placeholder="e.g. Honda Activa"></label>
                   <label>Vehicle number<input [(ngModel)]="newVehicleNumber" placeholder="MH12AB1234"></label>
                   <label class="photo-upload-button">Add optional photo
@@ -193,24 +242,34 @@ import { Flat, FlatType, MemberAccount, Vehicle, VehicleType } from '../../core/
           <p class="form-help">Choose the flat and resident type. Saving keeps their directory details and account access in sync.</p>
 
           <div class="account-form">
-            <label>Flat
-              <select [(ngModel)]="accountFlatId" (ngModelChange)="loadAccountFlat()">
-                <option value="">Select flat</option>
-                @for (flat of data.data().flats; track flat.id) {
-                  <option [value]="flat.id">{{ flat.flatNo }} - {{ flat.ownerName || 'No owner assigned' }}</option>
-                }
-              </select>
-            </label>
-            <label>Resident type
-              <select [(ngModel)]="accountResidentType" (ngModelChange)="loadAccountFlat()">
-                <option value="Owner">Owner</option>
-                <option value="Tenant">Tenant</option>
-              </select>
-            </label>
+            <div class="picker-field">
+              <span>Flat</span>
+              <app-mobile-picker
+                ariaLabel="Flat"
+                [options]="accountFlatPickerOptions()"
+                [value]="accountFlatId"
+                (valueChange)="selectAccountFlat($event)" />
+            </div>
+            <div class="picker-field">
+              <span>Resident type</span>
+              <app-mobile-picker
+                ariaLabel="Resident type"
+                [options]="residentTypePickerOptions()"
+                [value]="accountResidentType"
+                (valueChange)="selectAccountResidentType($event)" />
+            </div>
+            <div class="picker-field">
+              <span>Gender</span>
+              <app-mobile-picker
+                ariaLabel="Gender"
+                [options]="genderPickerOptions()"
+                [value]="accountGender"
+                (valueChange)="selectAccountGender($event)" />
+            </div>
             <label>Resident name<input [(ngModel)]="accountName" placeholder="Full name"></label>
             <label>Phone number<input [(ngModel)]="accountPhone" inputmode="tel" placeholder="+91 98765 43210"></label>
             <label>Username<input [(ngModel)]="accountUsername" autocomplete="off" placeholder="e.g. amit.patil"></label>
-            <label>Password<input [(ngModel)]="accountPassword" type="password" autocomplete="new-password" placeholder="Minimum 6 characters"></label>
+            <label>Password<input [(ngModel)]="accountPassword" type="password" autocomplete="new-password" [placeholder]="editingAccountId ? 'Leave blank to keep current' : 'At least 6 characters'"></label>
           </div>
 
           <button class="button primary" (click)="saveAccount()">{{ editingAccountId ? 'Save resident & account' : 'Add resident & create account' }}</button>
@@ -275,6 +334,7 @@ import { Flat, FlatType, MemberAccount, Vehicle, VehicleType } from '../../core/
 })
 export class AdminComponent {
   data = inject(DataService);
+  auth = inject(AuthService);
   message = signal('');
   phaseName = '';
   selectedPhaseId = this.data.data().phases[0]?.id ?? '';
@@ -293,6 +353,7 @@ export class AdminComponent {
   newVehiclePhotoDataUrl = '';
   accountFlatId = '';
   accountResidentType: 'Owner' | 'Tenant' = 'Owner';
+  accountGender = '';
   accountName = '';
   accountPhone = '';
   accountUsername = '';
@@ -306,42 +367,38 @@ export class AdminComponent {
     window.setTimeout(() => this.message.set(''), 2500);
   }
 
-  addPhase(): void {
+  async addPhase(): Promise<void> {
     const name = this.phaseName.trim();
     if (!name) return;
     const next = structuredClone(this.data.data());
     next.phases.push({ id: `phase-${Date.now()}`, name });
-    this.data.save(next);
-    this.phaseName = '';
-    this.notify('Phase added.');
+    if (await this.persist(next, 'Phase added.')) this.phaseName = '';
   }
 
-  renamePhase(id: string, current: string): void {
+  async renamePhase(id: string, current: string): Promise<void> {
     const name = window.prompt('Phase name', current)?.trim();
     if (!name) return;
     const next = structuredClone(this.data.data());
     const phase = next.phases.find((item) => item.id === id);
     if (phase) phase.name = name;
-    this.data.save(next);
-    this.notify('Phase renamed.');
+    await this.persist(next, 'Phase renamed.');
   }
 
-  deletePhase(id: string): void {
+  async deletePhase(id: string): Promise<void> {
     if (!window.confirm('Delete this phase and all its wings and flats?')) return;
     const next = structuredClone(this.data.data());
     const wingIds = new Set(next.wings.filter((wing) => wing.phaseId === id).map((wing) => wing.id));
     next.phases = next.phases.filter((phase) => phase.id !== id);
     next.wings = next.wings.filter((wing) => wing.phaseId !== id);
     next.flats = next.flats.filter((flat) => !wingIds.has(flat.wingId) && flat.phaseId !== id);
-    this.data.save(next);
-    this.notify('Phase deleted.');
+    await this.persist(next, 'Phase deleted.');
   }
 
   selectedWings() {
     return this.data.data().wings.filter((wing) => wing.phaseId === this.selectedPhaseId);
   }
 
-  addWing(): void {
+  async addWing(): Promise<void> {
     const name = this.wingName.trim();
     if (!name || !this.selectedPhaseId) return;
     const next = structuredClone(this.data.data());
@@ -351,12 +408,10 @@ export class AdminComponent {
       name,
       totalFloors: Math.max(1, Number(this.floorCount)),
     });
-    this.data.save(next);
-    this.wingName = '';
-    this.notify('Wing added.');
+    if (await this.persist(next, 'Wing added.')) this.wingName = '';
   }
 
-  editWing(id: string, currentName: string, currentFloors: number): void {
+  async editWing(id: string, currentName: string, currentFloors: number): Promise<void> {
     const name = window.prompt('Wing name', currentName)?.trim();
     const floors = window.prompt('Number of floors', String(currentFloors));
     if (!name || !floors) return;
@@ -366,21 +421,135 @@ export class AdminComponent {
       wing.name = name;
       wing.totalFloors = Math.max(1, Number(floors));
     }
-    this.data.save(next);
-    this.notify('Wing updated.');
+    await this.persist(next, 'Wing updated.');
   }
 
-  deleteWing(id: string): void {
+  async deleteWing(id: string): Promise<void> {
     if (!window.confirm('Delete this wing and all its flats?')) return;
     const next = structuredClone(this.data.data());
     next.wings = next.wings.filter((wing) => wing.id !== id);
     next.flats = next.flats.filter((flat) => flat.wingId !== id);
-    this.data.save(next);
-    this.notify('Wing deleted.');
+    await this.persist(next, 'Wing deleted.');
   }
 
   generateWings() {
     return this.data.data().wings.filter((wing) => wing.phaseId === this.generatePhaseId);
+  }
+
+  phasePickerOptions(): MobilePickerOption[] {
+    return this.data.data().phases.map((phase) => ({ value: phase.id, label: phase.name }));
+  }
+
+  generateWingPickerOptions(): MobilePickerOption[] {
+    return this.generateWings().map((wing) => ({ value: wing.id, label: wing.name }));
+  }
+
+  floorPickerOptions(): MobilePickerOption[] {
+    return this.floorOptions().map((floor) => ({ value: floor, label: String(floor) }));
+  }
+
+  unitPickerOptions(): MobilePickerOption[] {
+    return [1, 2].map((units) => ({ value: units, label: String(units) }));
+  }
+
+  flatTypePickerOptions(): MobilePickerOption[] {
+    return ['1 BHK', '2 BHK'].map((type) => ({ value: type, label: type }));
+  }
+
+  vehicleFlatPickerOptions(): MobilePickerOption[] {
+    return [
+      { value: '', label: 'Choose a flat' },
+      ...this.data.data().flats.map((flat) => ({
+        value: flat.id,
+        label: `${flat.flatNo} - ${flat.ownerName}`,
+      })),
+    ];
+  }
+
+  accountFlatPickerOptions(): MobilePickerOption[] {
+    return [
+      { value: '', label: 'Select flat' },
+      ...this.data.data().flats.map((flat) => ({
+        value: flat.id,
+        label: `${flat.flatNo} - ${flat.ownerName || 'No owner assigned'}`,
+      })),
+    ];
+  }
+
+  vehicleTypePickerOptions(): MobilePickerOption[] {
+    return [
+      { value: '2W', label: '2W' },
+      { value: '4W', label: '4W' },
+    ];
+  }
+
+  residentTypePickerOptions(): MobilePickerOption[] {
+    return [
+      { value: 'Owner', label: 'Owner' },
+      { value: 'Tenant', label: 'Tenant' },
+    ];
+  }
+
+  genderPickerOptions(): MobilePickerOption[] {
+    return [
+      { value: '', label: 'Not specified' },
+      { value: 'Male', label: 'Male' },
+      { value: 'Female', label: 'Female' },
+      { value: 'Other', label: 'Other' },
+    ];
+  }
+
+  selectVehicleFlat(value: MobilePickerValue): void {
+    this.selectedFlatId = String(value);
+    this.loadFlat();
+  }
+
+  setVehicleType(vehicle: Vehicle, value: MobilePickerValue): void {
+    if (value === '2W' || value === '4W') vehicle.type = value;
+  }
+
+  setNewVehicleType(value: MobilePickerValue): void {
+    if (value === '2W' || value === '4W') this.newVehicleType = value;
+  }
+
+  selectAccountFlat(value: MobilePickerValue): void {
+    this.accountFlatId = String(value);
+    this.loadAccountFlat();
+  }
+
+  selectAccountResidentType(value: MobilePickerValue): void {
+    if (value !== 'Owner' && value !== 'Tenant') return;
+    this.accountResidentType = value;
+    this.loadAccountFlat();
+  }
+
+  selectAccountGender(value: MobilePickerValue): void {
+    this.accountGender = String(value);
+  }
+
+  selectWingPhase(value: MobilePickerValue): void {
+    this.selectedPhaseId = String(value);
+  }
+
+  selectGeneratePhase(value: MobilePickerValue): void {
+    this.generatePhaseId = String(value);
+    this.onGeneratePhaseChange();
+  }
+
+  selectGenerateWing(value: MobilePickerValue): void {
+    this.generateWingId = String(value);
+  }
+
+  selectGenerateFloorCount(value: MobilePickerValue): void {
+    this.generateFloorCount = Number(value);
+  }
+
+  selectUnitsPerFloor(value: MobilePickerValue): void {
+    this.unitsPerFloor = Number(value);
+  }
+
+  selectGenerateFlatType(value: MobilePickerValue): void {
+    if (value === '1 BHK' || value === '2 BHK') this.generateFlatType = value;
   }
 
   onGeneratePhaseChange(): void {
@@ -397,7 +566,7 @@ export class AdminComponent {
     return Array.from({ length: count }, (_, index) => index + 1);
   }
 
-  generateFlats(): void {
+  async generateFlats(): Promise<void> {
     if (!this.generatePhaseId || !this.generateWingId) return;
     const next = structuredClone(this.data.data());
     const wing = next.wings.find((item) => item.id === this.generateWingId);
@@ -415,15 +584,16 @@ export class AdminComponent {
           flatType: this.generateFlatType,
           ownerName: '',
           ownerPhone: '',
+          ownerGender: '',
           isOwnerLiving: true,
           tenantName: '',
           tenantPhone: '',
+          tenantGender: '',
           vehicles: [],
         });
       }
     }
-    this.data.save(next);
-    this.notify('Flats generated.');
+    await this.persist(next, 'Flats generated.');
   }
 
   loadFlat(): void {
@@ -518,14 +688,13 @@ export class AdminComponent {
     if (flat) flat.vehicles = flat.vehicles.filter((vehicle) => vehicle.id !== id);
   }
 
-  saveFlat(): void {
+  async saveFlat(): Promise<void> {
     const flat = this.editingFlat();
     if (!flat) return;
     const next = structuredClone(this.data.data());
     const index = next.flats.findIndex((item) => item.id === flat.id);
     if (index >= 0) next.flats[index] = flat;
-    this.data.save(next);
-    this.notify('Member details saved.');
+    await this.persist(next, 'Member details saved.');
   }
 
   flatLabel(flatId: string): string {
@@ -541,13 +710,14 @@ export class AdminComponent {
       .join('') || 'M';
   }
 
-  saveAccount(): void {
+  async saveAccount(): Promise<void> {
+    const password = this.accountPassword.trim();
     if (!this.accountFlatId || !this.accountName.trim() || !this.accountPhone.trim() ||
-      !this.accountUsername.trim() || !this.accountPassword.trim()) {
+      !this.accountUsername.trim() || (!this.editingAccountId && !password)) {
       this.notify('Complete every resident account field.');
       return;
     }
-    if (this.accountPassword.trim().length < 6) {
+    if (password && password.length < 6) {
       this.notify('Password must contain at least 6 characters.');
       return;
     }
@@ -581,34 +751,45 @@ export class AdminComponent {
     if (this.accountResidentType === 'Owner') {
       flat.ownerName = this.accountName.trim();
       flat.ownerPhone = this.accountPhone.trim();
-      flat.isOwnerLiving = !flat.tenantName.trim() || !flat.tenantPhone.trim();
+      flat.ownerGender = this.accountGender;
+      flat.isOwnerLiving = !flat.tenantName.trim();
     } else {
       flat.tenantName = this.accountName.trim();
       flat.tenantPhone = this.accountPhone.trim();
+      flat.tenantGender = this.accountGender;
       flat.isOwnerLiving = false;
     }
 
     const isEditing = Boolean(this.editingAccountId);
+    const accountId = this.editingAccountId || `member-${Date.now()}`;
     if (isEditing) {
       const account = next.memberAccounts.find((item) => item.id === this.editingAccountId);
-      if (account) Object.assign(account, {
-        flatId: this.accountFlatId,
-        residentType: this.accountResidentType,
-        residentName: this.accountName.trim(),
-        phone: this.accountPhone.trim(),
-        username,
-        password: this.accountPassword,
-        active: true,
-      });
+      if (account) {
+        const previousUsername = account.username;
+        Object.assign(account, {
+          flatId: this.accountFlatId,
+          residentType: this.accountResidentType,
+          residentName: this.accountName.trim(),
+          phone: this.accountPhone.trim(),
+          username,
+          active: true,
+        });
+        if (previousUsername.toLowerCase() !== username) {
+          for (const notification of next.notifications) {
+            if (notification.targetUsername.toLowerCase() === previousUsername.toLowerCase()) {
+              notification.targetUsername = username;
+            }
+          }
+        }
+      }
     } else {
       next.memberAccounts.push({
-        id: `member-${Date.now()}`,
+        id: accountId,
         flatId: this.accountFlatId,
         residentType: this.accountResidentType,
         residentName: this.accountName.trim(),
         phone: this.accountPhone.trim(),
         username,
-        password: this.accountPassword,
         active: true,
       });
       const createdAt = new Date().toISOString();
@@ -616,7 +797,7 @@ export class AdminComponent {
       next.notifications.push(
         {
           id: `notification-admin-${Date.now()}`,
-          targetUsername: 'admin',
+          targetUsername: this.auth.user()?.username ?? '',
           title: 'Resident account created',
           message: `${this.accountName.trim()} was added to ${flat.flatNo}.`,
           createdAt,
@@ -633,9 +814,10 @@ export class AdminComponent {
       );
     }
 
-    this.data.save(next);
-    this.resetAccountForm();
-    this.notify(isEditing ? 'Member account updated.' : 'Member account created.');
+    const passwordChanges = password ? { [accountId]: password } : undefined;
+    if (await this.persist(next, isEditing ? 'Member account updated.' : 'Member account created.', passwordChanges)) {
+      this.resetAccountForm();
+    }
   }
 
   editAccount(account: MemberAccount): void {
@@ -644,8 +826,12 @@ export class AdminComponent {
     this.accountResidentType = account.residentType;
     this.accountName = account.residentName;
     this.accountPhone = account.phone;
+    const flat = this.data.data().flats.find((item) => item.id === account.flatId);
+    this.accountGender = flat
+      ? account.residentType === 'Owner' ? flat.ownerGender ?? '' : flat.tenantGender ?? ''
+      : '';
     this.accountUsername = account.username;
-    this.accountPassword = account.password;
+    this.accountPassword = '';
   }
 
   loadAccountFlat(): void {
@@ -661,27 +847,27 @@ export class AdminComponent {
       this.editAccount(account);
       return;
     }
-
     this.editingAccountId = '';
     this.accountName = this.accountResidentType === 'Owner' ? flat.ownerName : flat.tenantName;
     this.accountPhone = this.accountResidentType === 'Owner' ? flat.ownerPhone : flat.tenantPhone;
+    this.accountGender = this.accountResidentType === 'Owner' ? flat.ownerGender ?? '' : flat.tenantGender ?? '';
     this.accountUsername = '';
     this.accountPassword = '';
   }
 
-  toggleAccount(id: string): void {
+  async toggleAccount(id: string): Promise<void> {
     const next = structuredClone(this.data.data());
     const account = next.memberAccounts.find((item) => item.id === id);
     if (!account) return;
     account.active = !account.active;
-    this.data.save(next);
-    this.notify(account.active ? 'Member account enabled.' : 'Member account disabled.');
+    await this.persist(next, account.active ? 'Member account enabled.' : 'Member account disabled.');
   }
 
   resetAccountForm(): void {
     this.editingAccountId = '';
     this.accountFlatId = '';
     this.accountResidentType = 'Owner';
+    this.accountGender = '';
     this.accountName = '';
     this.accountPhone = '';
     this.accountUsername = '';
@@ -690,6 +876,7 @@ export class AdminComponent {
 
   private resetAccountCredentials(): void {
     this.editingAccountId = '';
+    this.accountGender = '';
     this.accountName = '';
     this.accountPhone = '';
     this.accountUsername = '';
@@ -708,9 +895,9 @@ export class AdminComponent {
   importData(event: Event): void {
     const file = (event.target as HTMLInputElement).files?.[0];
     if (!file) return;
-    file.text().then((text) => {
+    void file.text().then(async (text) => {
       try {
-        this.data.importJson(text);
+        await this.data.importJson(text);
         this.ownerColor = this.data.data().residentColors.owner;
         this.tenantColor = this.data.data().residentColors.tenant;
         this.notify('Backup imported.');
@@ -720,20 +907,33 @@ export class AdminComponent {
     });
   }
 
-  resetData(): void {
-    if (!window.confirm('Reset all society data to the demo seed data?')) return;
-    this.data.reset();
-    this.ownerColor = this.data.data().residentColors.owner;
-    this.tenantColor = this.data.data().residentColors.tenant;
-    this.editingFlat.set(null);
-    this.selectedFlatId = '';
-    this.notify('Demo data restored.');
-  }
-
-  saveResidentColors(): void {
+  async saveResidentColors(): Promise<void> {
     const next = structuredClone(this.data.data());
     next.residentColors = { owner: this.ownerColor, tenant: this.tenantColor };
-    this.data.save(next);
-    this.notify('Directory colors saved.');
+    await this.persist(next, 'Directory colors saved.');
+  }
+
+  private async persist(
+    next: SocietyData,
+    successMessage: string,
+    passwordChanges?: Record<string, string>,
+  ): Promise<boolean> {
+    try {
+      await this.data.save(next, passwordChanges);
+      this.notify(successMessage);
+      return true;
+    } catch (error) {
+      this.notify(this.errorMessage(error));
+      return false;
+    }
+  }
+
+  private errorMessage(error: unknown): string {
+    if (error instanceof Error && 'error' in error) {
+      const body = error.error as { message?: unknown; errors?: Record<string, string[]> };
+      if (typeof body?.message === 'string') return body.message;
+      if (body?.errors) return Object.values(body.errors).flat().join(' ');
+    }
+    return error instanceof Error ? `Save failed: ${error.message}` : 'Save failed.';
   }
 }

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Monica Classic Apartment</string>
+    <string name="title_activity_main">Monica Classic Apartment</string>
+    <string name="package_name">com.nbijsofthub.monicaclassic</string>
+    <string name="custom_url_scheme">com.nbijsofthub.monicaclassic</string>
+</resources>

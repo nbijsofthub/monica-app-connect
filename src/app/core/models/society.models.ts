@@ -31,9 +31,11 @@ export interface Flat {
   flatType: FlatType;
   ownerName: string;
   ownerPhone: string;
+  ownerGender?: string;
   isOwnerLiving: boolean;
   tenantName: string;
   tenantPhone: string;
+  tenantGender?: string;
   vehicles: Vehicle[];
 }
 
@@ -50,6 +52,7 @@ export interface SocietyData {
 export interface AuthUser {
   username: string;
   role: UserRole;
+  mustChangePassword?: boolean;
   flatId?: string;
   residentName?: string;
   displayName?: string;
@@ -63,8 +66,8 @@ export interface MemberAccount {
   residentName: string;
   phone: string;
   username: string;
-  password: string;
   active: boolean;
+  mustChangePassword?: boolean;
 }
 
 export interface ResidentColors {

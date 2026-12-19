@@ -1,25 +1,30 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DataService } from '../../core/services/data.service';
+import { AuthService } from '../../core/services/auth.service';
 import { Flat } from '../../core/models/society.models';
+import { MobilePickerComponent, MobilePickerOption, MobilePickerValue } from '../../shared/mobile-picker/mobile-picker';
 
 @Component({
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, MobilePickerComponent],
   template: `
     <main class="page directory-page">
       <header class="directory-heading">
         <div>
           <p class="eyebrow">Monica Classic Apartment</p>
           <h1>Resident directory</h1>
-          <p>Find a resident by phase, wing, floor, or flat type.</p>
+          <p>{{ auth.user()?.role === 'member'
+            ? 'Residents from your phase and wing.'
+            : 'Find a resident by phase, wing, floor, or flat type.' }}</p>
         </div>
         <div class="directory-total">
-          <strong>{{ filtered().length }}</strong>
-          <span>of {{ data.data().flats.length }} flats</span>
+          <strong>{{ filteredFlats().length }}</strong>
+          <span>of {{ data.visibleFlats().length }} flats</span>
         </div>
       </header>
 
+      @if (auth.user()?.role !== 'member') {
       <section class="directory-filters">
         <div class="directory-filter-heading">
           <div>
@@ -31,41 +36,67 @@ import { Flat } from '../../core/models/society.models';
           }
         </div>
         <div class="directory-filter-grid">
-          <label>Phase
-            <select [(ngModel)]="phaseId" (ngModelChange)="onPhase()">
-              <option value="">All phases</option>
-              @for (phase of orderedPhases(); track phase.id) { <option [value]="phase.id">{{ phase.name }}</option> }
-            </select>
-          </label>
-          <label>Wing
-            <select [(ngModel)]="wingId" (ngModelChange)="clearFloor()">
-              <option value="">All wings</option>
-              @for (wing of wings(); track wing.id) { <option [value]="wing.id">{{ wing.name }}</option> }
-            </select>
-          </label>
-          <label>Floor
-            <select [(ngModel)]="floor">
-              <option value="">All floors</option>
-              @for (number of floors(); track number) { <option [value]="number">Floor {{ number }}</option> }
-            </select>
-          </label>
-          <label>Flat type
-            <select [(ngModel)]="flatType">
-              <option value="">All types</option>
-              <option value="1 BHK">1 BHK</option>
-              <option value="2 BHK">2 BHK</option>
-            </select>
-          </label>
+          <div class="picker-field">
+            <span>Phase</span>
+            <app-mobile-picker
+              ariaLabel="Phase"
+              [options]="phasePickerOptions()"
+              [value]="phaseId()"
+              (valueChange)="selectPhase($event)" />
+          </div>
+          <div class="picker-field">
+            <span>Wing</span>
+            <app-mobile-picker
+              ariaLabel="Wing"
+              [options]="wingPickerOptions()"
+              [value]="wingId()"
+              (valueChange)="selectWing($event)" />
+          </div>
+          <div class="picker-field">
+            <span>Floor</span>
+            <app-mobile-picker
+              ariaLabel="Floor"
+              [options]="floorPickerOptions()"
+              [value]="floor()"
+              (valueChange)="selectFloor($event)" />
+          </div>
+          <div class="picker-field">
+            <span>Flat type</span>
+            <app-mobile-picker
+              ariaLabel="Flat type"
+              [options]="flatTypePickerOptions()"
+              [value]="flatType()"
+              (valueChange)="selectFlatType($event)" />
+          </div>
         </div>
       </section>
+      }
 
       <div class="directory-results-heading">
-        <div><h2>Residents</h2><p>{{ filtered().length }} matching flats</p></div>
+        <div><h2>Residents</h2><p>{{ filteredFlats().length }} matching flats</p></div>
+        @if (filteredFlats().length) {
+          <div class="mobile-flat-navigation" role="group" aria-label="Flat navigation">
+            <button type="button" aria-label="Previous flat" [disabled]="mobileFlatIndex() === 0" (click)="previousFlat()">‹</button>
+            <span aria-live="polite"><strong>{{ mobileFlatIndex() + 1 }}</strong> of {{ filteredFlats().length }}<small>Swipe to browse</small></span>
+            <button type="button" aria-label="Next flat" [disabled]="mobileFlatIndex() >= filteredFlats().length - 1" (click)="nextFlat()">›</button>
+          </div>
+        }
       </div>
 
       <section class="directory-grid">
-        @for (flat of filtered(); track flat.id) {
-          <article class="directory-card" [class.tenant-flat]="!flat.isOwnerLiving" [style.--resident-color]="residentColor(flat.isOwnerLiving)">
+        @for (flat of filteredFlats(); track flat.id; let index = $index) {
+          <article
+            class="directory-card"
+            [class.tenant-flat]="!flat.isOwnerLiving"
+            [class.mobile-active]="index === mobileFlatIndex()"
+            [class.slide-next-a]="index === mobileFlatIndex() && mobileTransition() === 'next-a'"
+            [class.slide-next-b]="index === mobileFlatIndex() && mobileTransition() === 'next-b'"
+            [class.slide-previous-a]="index === mobileFlatIndex() && mobileTransition() === 'previous-a'"
+            [class.slide-previous-b]="index === mobileFlatIndex() && mobileTransition() === 'previous-b'"
+            [style.--resident-color]="residentColor(flat.isOwnerLiving)"
+            (pointerdown)="startSwipe($event)"
+            (pointerup)="finishSwipe($event)"
+            (pointercancel)="cancelSwipe()">
             <div class="directory-card-header">
               <div class="directory-flat-id">
                 <span>FLAT</span>
@@ -164,7 +195,7 @@ import { Flat } from '../../core/models/society.models';
             </div>
           </article>
         }
-        @if (!filtered().length) {
+        @if (!filteredFlats().length) {
           <div class="directory-empty">
             <span>⌕</span>
             <strong>No flats found</strong>
@@ -178,58 +209,216 @@ import { Flat } from '../../core/models/society.models';
 })
 export class DirectoryComponent {
   data = inject(DataService);
+  readonly auth = inject(AuthService);
   readonly vehicleTypes = ['2W', '4W'] as const;
   private readonly sequenceCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-  phaseId = '';
-  wingId = '';
-  floor: number | '' = '';
-  flatType = '';
+  readonly mobileFlatIndex = signal(0);
+  readonly mobileTransition = signal<'' | 'next-a' | 'next-b' | 'previous-a' | 'previous-b'>('');
+  private swipeStartX: number | null = null;
+  private transitionSequence = 0;
+  readonly phaseId = signal('');
+  readonly wingId = signal('');
+  readonly floor = signal<number | ''>('');
+  readonly flatType = signal('');
   expandedVehicleGroups = signal<string[]>([]);
 
-  orderedPhases() {
-    return [...this.data.data().phases].sort((first, second) =>
+  constructor() {
+    const user = this.auth.user();
+    if (user?.role !== 'member' || !user.flatId) return;
+
+    const flat = this.data.visibleFlats().find((item) => item.id === user.flatId);
+    if (!flat) return;
+    this.phaseId.set(flat.phaseId);
+    this.wingId.set(flat.wingId);
+  }
+
+  readonly phaseNames = computed(() =>
+    new Map(this.data.data().phases.map((phase) => [phase.id, phase.name])),
+  );
+  readonly wingNames = computed(() =>
+    new Map(this.data.data().wings.map((wing) => [wing.id, wing.name])),
+  );
+  readonly orderedPhases = computed(() =>
+    [...this.data.data().phases].sort((first, second) =>
       this.sequenceCollator.compare(first.name, second.name),
-    );
-  }
-
-  wings() {
-    return this.data.data().wings
-      .filter((wing) => !this.phaseId || wing.phaseId === this.phaseId)
-      .sort((first, second) => this.sequenceCollator.compare(first.name, second.name));
-  }
-
-  floors(): number[] {
-    if (!this.wingId) return [];
-    const wing = this.data.data().wings.find((item) => item.id === this.wingId);
+    ),
+  );
+  readonly wings = computed(() =>
+    this.data.data().wings
+      .filter((wing) => !this.phaseId() || wing.phaseId === this.phaseId())
+      .sort((first, second) => this.sequenceCollator.compare(first.name, second.name)),
+  );
+  readonly floors = computed(() => {
+    if (!this.wingId()) return [];
+    const wing = this.data.data().wings.find((item) => item.id === this.wingId());
     return wing ? Array.from({ length: wing.totalFloors }, (_, index) => index + 1) : [];
+  });
+  readonly hasFilters = computed(() =>
+    Boolean(this.phaseId() || this.wingId() || this.floor() !== '' || this.flatType()),
+  );
+  readonly filteredFlats = computed(() => {
+    const data = this.data.data();
+    const phaseId = this.phaseId();
+    const wingId = this.wingId();
+    const floor = this.floor();
+    const flatType = this.flatType();
+    const phaseNames = this.phaseNames();
+    const wingNames = this.wingNames();
+    const user = this.auth.user();
+    const memberFlatId = user?.role === 'member' ? user.flatId : undefined;
+
+    const flats = this.data.visibleFlats()
+      .filter((flat) =>
+        (!phaseId || flat.phaseId === phaseId) &&
+        (!wingId || flat.wingId === wingId) &&
+        (floor === '' || flat.floorNumber === floor) &&
+        (!flatType || flat.flatType === flatType),
+      )
+      .sort((first, second) =>
+        this.sequenceCollator.compare(phaseNames.get(first.phaseId) ?? 'Phase', phaseNames.get(second.phaseId) ?? 'Phase') ||
+        this.sequenceCollator.compare(wingNames.get(first.wingId) ?? 'Wing', wingNames.get(second.wingId) ?? 'Wing') ||
+        first.floorNumber - second.floorNumber ||
+        this.sequenceCollator.compare(first.flatNo, second.flatNo),
+      );
+
+    const memberFlatIndex = memberFlatId
+      ? flats.findIndex((flat) => flat.id === memberFlatId)
+      : -1;
+    if (memberFlatIndex > 0) {
+      const [memberFlat] = flats.splice(memberFlatIndex, 1);
+      if (memberFlat) flats.unshift(memberFlat);
+    }
+    return flats;
+  });
+
+  phasePickerOptions(): MobilePickerOption[] {
+    return [
+      { value: '', label: 'All phases' },
+      ...this.orderedPhases().map((phase) => ({ value: phase.id, label: phase.name })),
+    ];
   }
 
-  onPhase(): void {
-    this.wingId = '';
-    this.floor = '';
+  wingPickerOptions(): MobilePickerOption[] {
+    return [
+      { value: '', label: 'All wings' },
+      ...this.wings().map((wing) => ({ value: wing.id, label: wing.name })),
+    ];
   }
 
-  clearFloor(): void {
-    this.floor = '';
+  floorPickerOptions(): MobilePickerOption[] {
+    return [
+      { value: '', label: 'All floors' },
+      ...this.floors().map((number) => ({ value: String(number), label: `Floor ${number}` })),
+    ];
+  }
+
+  flatTypePickerOptions(): MobilePickerOption[] {
+    return [
+      { value: '', label: 'All types' },
+      { value: '1 BHK', label: '1 BHK' },
+      { value: '2 BHK', label: '2 BHK' },
+    ];
+  }
+
+  selectPhase(value: MobilePickerValue): void {
+    this.onPhase(String(value));
+  }
+
+  selectWing(value: MobilePickerValue): void {
+    this.onWing(String(value));
+  }
+
+  selectFloor(value: MobilePickerValue): void {
+    this.setFloor(String(value));
+  }
+
+  selectFlatType(value: MobilePickerValue): void {
+    this.setFlatType(String(value));
+  }
+
+  onPhase(phaseId: string): void {
+    this.phaseId.set(phaseId);
+    this.wingId.set('');
+    this.floor.set('');
+    this.resetMobileIndex();
+  }
+
+  onWing(wingId: string): void {
+    this.wingId.set(wingId);
+    this.floor.set('');
+    this.resetMobileIndex();
+  }
+
+  setFloor(value: string): void {
+    this.floor.set(value === '' ? '' : Number(value));
+    this.resetMobileIndex();
+  }
+
+  setFlatType(flatType: string): void {
+    this.flatType.set(flatType);
+    this.resetMobileIndex();
+  }
+
+  resetMobileIndex(): void {
+    this.mobileFlatIndex.set(0);
+    this.mobileTransition.set('');
   }
 
   clearFilters(): void {
-    this.phaseId = '';
-    this.wingId = '';
-    this.floor = '';
-    this.flatType = '';
+    this.phaseId.set('');
+    this.wingId.set('');
+    this.floor.set('');
+    this.flatType.set('');
+    this.resetMobileIndex();
   }
 
-  hasFilters(): boolean {
-    return Boolean(this.phaseId || this.wingId || this.floor !== '' || this.flatType);
+  previousFlat(): void {
+    const index = this.mobileFlatIndex();
+    if (index === 0) return;
+    this.setTransition('previous');
+    this.mobileFlatIndex.set(index - 1);
+  }
+
+  nextFlat(): void {
+    const count = this.filteredFlats().length;
+    if (!count) return;
+    const lastIndex = count - 1;
+    const index = this.mobileFlatIndex();
+    if (index >= lastIndex) return;
+    this.setTransition('next');
+    this.mobileFlatIndex.set(index + 1);
+  }
+
+  private setTransition(direction: 'next' | 'previous'): void {
+    const variant = this.transitionSequence++ % 2 === 0 ? 'a' : 'b';
+    this.mobileTransition.set(direction === 'next' ? `next-${variant}` : `previous-${variant}`);
+  }
+
+  startSwipe(event: PointerEvent): void {
+    if (event.pointerType !== 'touch') return;
+    if (event.target instanceof Element && event.target.closest('button, a, input, select, textarea')) return;
+    this.swipeStartX = event.clientX;
+  }
+
+  finishSwipe(event: PointerEvent): void {
+    if (this.swipeStartX === null) return;
+    const distance = event.clientX - this.swipeStartX;
+    this.swipeStartX = null;
+    if (Math.abs(distance) < 55) return;
+    if (distance < 0) this.nextFlat();
+    else this.previousFlat();
+  }
+
+  cancelSwipe(): void {
+    this.swipeStartX = null;
   }
 
   phaseName(flat: Flat): string {
-    return this.data.data().phases.find((phase) => phase.id === flat.phaseId)?.name ?? 'Phase';
+    return this.phaseNames().get(flat.phaseId) ?? 'Phase';
   }
 
   wingName(flat: Flat): string {
-    return this.data.data().wings.find((wing) => wing.id === flat.wingId)?.name ?? 'Wing';
+    return this.wingNames().get(flat.wingId) ?? 'Wing';
   }
 
   initials(name: string): string {
@@ -267,21 +456,5 @@ export class DirectoryComponent {
     this.expandedVehicleGroups.update((expanded) =>
       expanded.includes(key) ? expanded.filter((item) => item !== key) : [...expanded, key],
     );
-  }
-
-  filtered(): Flat[] {
-    return this.data.data().flats
-      .filter((flat) =>
-        (!this.phaseId || flat.phaseId === this.phaseId) &&
-        (!this.wingId || flat.wingId === this.wingId) &&
-        (this.floor === '' || flat.floorNumber === Number(this.floor)) &&
-        (!this.flatType || flat.flatType === this.flatType),
-      )
-      .sort((first, second) =>
-        this.sequenceCollator.compare(this.phaseName(first), this.phaseName(second)) ||
-        this.sequenceCollator.compare(this.wingName(first), this.wingName(second)) ||
-        first.floorNumber - second.floorNumber ||
-        this.sequenceCollator.compare(first.flatNo, second.flatNo),
-      );
   }
 }
